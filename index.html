@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>findvice</title>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --card: #161a22;
+      --card-2: #1c2230;
+      --ink: #e7e7e0;
+      --muted: #8a8a85;
+      --accent: #d97706;
+      --line: #2a2f3a;
+      --green: #10b981;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      margin: 0;
+      min-height: 100vh;
+      padding: 40px 20px;
+      line-height: 1.6;
+    }
+    .app { max-width: 760px; margin: 0 auto; }
+    header h1 {
+      font-size: 32px;
+      font-weight: 700;
+      margin: 0 0 4px;
+    }
+    header .subtitle {
+      color: var(--muted);
+      margin: 0 0 28px;
+      font-size: 14px;
+    }
+    .categories {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 28px;
+    }
+    .cat-btn {
+      padding: 10px 18px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: var(--card);
+      color: var(--ink);
+      font-size: 15px;
+      cursor: pointer;
+      font-family: inherit;
+      transition: all 0.15s;
+    }
+    .cat-btn:hover { border-color: var(--accent); color: var(--accent); }
+    .cat-btn.active { background: var(--accent); border-color: var(--accent); color: white; }
+    .cat-btn:disabled { opacity: 0.5; cursor: wait; }
+
+    .result {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 28px;
+      min-height: 200px;
+    }
+    .placeholder, .loading {
+      color: var(--muted);
+      text-align: center;
+      padding: 40px 0;
+    }
+    .loading .dot { display: inline-block; animation: blink 1.4s infinite; }
+    .loading .dot:nth-child(2) { animation-delay: 0.2s; }
+    .loading .dot:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes blink {
+      0%, 80%, 100% { opacity: 0.3; }
+      40% { opacity: 1; }
+    }
+
+    .sources {
+      font-size: 12px;
+      color: var(--muted);
+      margin: 0 0 20px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--line);
+    }
+    .sources strong {
+      color: var(--ink);
+      font-weight: 500;
+      margin-right: 6px;
+    }
+    .sources .sep { margin: 0 6px; color: var(--line); }
+
+    .commentary { font-size: 16px; }
+    .commentary h1, .commentary h2, .commentary h3 {
+      font-size: 17px;
+      margin: 22px 0 8px;
+      color: var(--accent);
+    }
+    .commentary p { margin: 0 0 14px; }
+    .commentary strong { color: var(--ink); }
+    .commentary em { color: var(--muted); font-style: italic; }
+    .commentary ul { padding-left: 20px; }
+
+    .market-section {
+      margin-top: 28px;
+      padding-top: 24px;
+      border-top: 1px solid var(--line);
+    }
+    .market-title {
+      font-size: 13px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin: 0 0 14px;
+    }
+    .tickers {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+    }
+    .ticker {
+      background: var(--card-2);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .ticker-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 4px;
+    }
+    .ticker-name {
+      font-weight: 600;
+      font-size: 14px;
+    }
+    .ticker-change {
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .ticker-change.up { color: var(--green); }
+    .ticker-change.down { color: var(--red); }
+    .ticker-price {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+    .ticker-desc {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 6px;
+      line-height: 1.4;
+    }
+    .error { color: var(--red); padding: 20px 0; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <h1>findvice</h1>
+      <p class="subtitle">Pick a category — get today's news, plain-English commentary, and the numbers that matter.</p>
+    </header>
+
+    <div class="categories" id="cat-row"></div>
+
+    <div class="result" id="result">
+      <div class="placeholder">Click a category to get started.</div>
+    </div>
+  </div>
+
+  <script>
+    const catRow = document.getElementById("cat-row");
+    const result = document.getElementById("result");
+
+    async function loadCategories() {
+      const res = await fetch("/api/categories");
+      const cats = await res.json();
+      cats.forEach((cat) => {
+        const btn = document.createElement("button");
+        btn.className = "cat-btn";
+        btn.textContent = cat.label;
+        btn.onclick = () => fetchBriefing(cat.id, btn);
+        catRow.appendChild(btn);
+      });
+    }
+
+    function setLoading() {
+      result.innerHTML = `
+        <div class="loading">
+          Fetching news<span class="dot">.</span><span class="dot">.</span><span class="dot">.</span>
+        </div>
+      `;
+    }
+
+    function fmtPrice(n) {
+      if (n >= 1000) return n.toLocaleString("en-US", { maximumFractionDigits: 2 });
+      if (n >= 1) return n.toFixed(2);
+      return n.toFixed(4);
+    }
+
+    function fmtChange(pct) {
+      const sign = pct >= 0 ? "+" : "";
+      return `${sign}${pct.toFixed(2)}%`;
+    }
+
+    function renderBriefing(data) {
+      const sourcesHtml = data.sources.length
+        ? `<p class="sources"><strong>Sources:</strong>` +
+          data.sources
+            .map((s) => `<span>${escapeHtml(s)}</span>`)
+            .join('<span class="sep">·</span>') +
+          `</p>`
+        : "";
+
+      const commentaryHtml = `<div class="commentary">${marked.parse(data.commentary)}</div>`;
+
+      const tickersHtml = data.marketData && data.marketData.length
+        ? `<div class="market-section">
+            <p class="market-title">By the Numbers</p>
+            <div class="tickers">${data.marketData
+              .map((m) => {
+                const dir = m.changePct >= 0 ? "up" : "down";
+                const arrow = m.changePct >= 0 ? "↑" : "↓";
+                return `
+                  <div class="ticker">
+                    <div class="ticker-head">
+                      <span class="ticker-name">${escapeHtml(m.name)}</span>
+                      <span class="ticker-change ${dir}">${arrow} ${fmtChange(m.changePct)}</span>
+                    </div>
+                    <div class="ticker-price">${fmtPrice(m.price)}</div>
+                    <div class="ticker-desc">${escapeHtml(m.desc || "")}</div>
+                  </div>
+                `;
+              })
+              .join("")}
+            </div>
+          </div>`
+        : "";
+
+      result.innerHTML = sourcesHtml + commentaryHtml + tickersHtml;
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;",
+      }[c]));
+    }
+
+    async function fetchBriefing(categoryId, btn) {
+      document.querySelectorAll(".cat-btn").forEach((b) => {
+        b.disabled = true;
+        b.classList.remove("active");
+      });
+      btn.classList.add("active");
+      setLoading();
+      try {
+        const res = await fetch(`/api/briefing?category=${categoryId}`);
+        const data = await res.json();
+        if (data.error) throw new Error(data.error);
+        renderBriefing(data);
+      } catch (err) {
+        result.innerHTML = `<div class="error">Error: ${escapeHtml(err.message)}</div>`;
+      } finally {
+        document.querySelectorAll(".cat-btn").forEach((b) => (b.disabled = false));
+      }
+    }
+
+    loadCategories();
+  </script>
+</body>
+</html>

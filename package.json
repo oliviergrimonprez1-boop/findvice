@@ -1,0 +1,12 @@
+{
+  "name": "findvice",
+  "version": "0.1.0",
+  "description": "Daily financial news with plain-English commentary from Claude",
+  "type": "module",
+  "scripts": {
+    "start": "node findvice.js"
+  },
+  "dependencies": {
+    "fast-xml-parser": "^5.8.0"
+  }
+}
