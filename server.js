@@ -2,22 +2,31 @@
 // Start with: node server.js — then open http://localhost:3000
 
 import { createServer } from "node:http";
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 import { XMLParser } from "fast-xml-parser";
 
-const PORT = 3000;
+const PORT = process.env.PORT || 3000;
 
-// ---------- Load .env ----------
-const env = Object.fromEntries(
-  readFileSync(new URL("./.env", import.meta.url), "utf8")
-    .split(/\r?\n/)
-    .filter((line) => line.trim() && !line.startsWith("#"))
-    .map((line) => {
-      const eq = line.indexOf("=");
-      return [line.slice(0, eq).trim(), line.slice(eq + 1).trim()];
-    })
-);
-const apiKey = env.ANTHROPIC_API_KEY;
+// ---------- Load .env (only when running locally) ----------
+let envFromFile = {};
+const envPath = new URL("./.env", import.meta.url);
+if (existsSync(envPath)) {
+  envFromFile = Object.fromEntries(
+    readFileSync(envPath, "utf8")
+      .split(/\r?\n/)
+      .filter((line) => line.trim() && !line.startsWith("#"))
+      .map((line) => {
+        const eq = line.indexOf("=");
+        return [line.slice(0, eq).trim(), line.slice(eq + 1).trim()];
+      })
+  );
+}
+// In production, the API key comes from process.env (set in Render dashboard).
+// Locally, it comes from .env. Prefer process.env if it's a real value.
+const apiKey =
+  (process.env.ANTHROPIC_API_KEY && process.env.ANTHROPIC_API_KEY.length > 10)
+    ? process.env.ANTHROPIC_API_KEY
+    : envFromFile.ANTHROPIC_API_KEY;
 if (!apiKey || apiKey.startsWith("paste-")) {
   console.error("No API key in .env.");
   process.exit(1);
@@ -282,6 +291,24 @@ const server = createServer(async (req, res) => {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       res.end(html);
       return;
+    }
+
+    // PWA: manifest, service worker, icons
+    const STATIC_FILES = {
+      "/manifest.json": "application/manifest+json",
+      "/service-worker.js": "application/javascript",
+      "/icon-192.png": "image/png",
+      "/icon-512.png": "image/png",
+      "/icon-180.png": "image/png",
+    };
+    if (req.method === "GET" && STATIC_FILES[url.pathname]) {
+      const filePath = new URL("." + url.pathname, import.meta.url);
+      if (existsSync(filePath)) {
+        const body = readFileSync(filePath);
+        res.writeHead(200, { "content-type": STATIC_FILES[url.pathname] });
+        res.end(body);
+        return;
+      }
     }
 
     if (req.method === "GET" && url.pathname === "/api/categories") {
